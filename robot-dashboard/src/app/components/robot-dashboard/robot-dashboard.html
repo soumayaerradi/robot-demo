@@ -1,0 +1,122 @@
+<main class="dashboard">
+  <header class="page-head">
+    <p class="eyebrow">Live demo</p>
+    <h1>Robot dashboard</h1>
+    <p class="lede">
+      Controllo in tempo reale con <strong>RxJS</strong> e <strong>WebSocket</strong>: telemetria in stream,
+      comandi motori in JSON. Regola la velocità e tieni premuto una direzione (o usa le frecce sulla tastiera).
+    </p>
+  </header>
+
+  <section class="status">
+    <div class="status__grid">
+      <div class="metric">
+        <span class="metric__label">Distanza</span>
+        <p class="metric__value">
+          <span class="metric__number">{{ robot.currentDistance() }}</span>
+          <span class="metric__unit">cm</span>
+        </p>
+      </div>
+
+      <div class="status__badges">
+        <div
+          class="badge badge--conn"
+          [class.badge--ok]="robot.wsConnected()"
+          [class.badge--muted]="!robot.wsConnected()"
+        >
+          <span class="badge__dot" aria-hidden="true"></span>
+          <span class="badge__text">
+            {{ robot.wsConnected() ? 'WS connesso' : 'WS disconnesso' }}
+          </span>
+        </div>
+        <div
+          class="badge"
+          [class.badge--ok]="!robot.isEmergencyStop()"
+          [class.badge--alert]="robot.isEmergencyStop()"
+        >
+          <span class="badge__dot" aria-hidden="true"></span>
+          <span class="badge__text">
+            {{ robot.isEmergencyStop() ? 'Emergency stop' : 'Operativo' }}
+          </span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="controls controls--speed" aria-label="Velocità">
+    <div class="speed-row">
+      <div class="speed-row__text">
+        <p class="controls__title">Velocità motori</p>
+        <p class="speed-row__value">
+          <span class="speed-row__number">{{ speedPct() }}</span>
+          <span class="speed-row__unit">%</span>
+        </p>
+      </div>
+      <label class="speed-slider">
+        <span class="visually-hidden">Percentuale potenza 10–100</span>
+        <input
+          type="range"
+          min="10"
+          max="100"
+          step="1"
+          [value]="speedPct()"
+          (input)="onSpeedInput($event)"
+        />
+      </label>
+    </div>
+  </section>
+
+  <section class="controls" aria-label="Controlli movimento">
+    <p class="controls__title">Movimento</p>
+    <p class="controls__hint">Tieni premuto una freccia; rilascia per fermare. Tastiera: frecce, Spazio o Esc per stop.</p>
+    <div class="dpad">
+      <button
+        type="button"
+        class="dpad__btn dpad__btn--up"
+        [class.dpad__btn--active]="activeDir() === 'up'"
+        (pointerdown)="onPointerDown('up', $event)"
+        aria-label="Avanti"
+      >
+        ↑
+      </button>
+      <div class="dpad__row">
+        <button
+          type="button"
+          class="dpad__btn"
+          [class.dpad__btn--active]="activeDir() === 'left'"
+          (pointerdown)="onPointerDown('left', $event)"
+          aria-label="Sinistra"
+        >
+          ←
+        </button>
+        <button
+          type="button"
+          class="dpad__btn dpad__btn--stop"
+          (pointerdown)="onStopPress($event)"
+          (click)="onStopPress($event)"
+          aria-label="Stop"
+        >
+          ⏹
+        </button>
+        <button
+          type="button"
+          class="dpad__btn"
+          [class.dpad__btn--active]="activeDir() === 'right'"
+          (pointerdown)="onPointerDown('right', $event)"
+          aria-label="Destra"
+        >
+          →
+        </button>
+      </div>
+      <button
+        type="button"
+        class="dpad__btn dpad__btn--down"
+        [class.dpad__btn--active]="activeDir() === 'down'"
+        (pointerdown)="onPointerDown('down', $event)"
+        aria-label="Indietro"
+      >
+        ↓
+      </button>
+    </div>
+  </section>
+</main>
