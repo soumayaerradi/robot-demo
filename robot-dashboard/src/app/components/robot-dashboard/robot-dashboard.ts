@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, HostListener, inject, signal } from '@angular/core';
+import { Component, effect, HostListener, inject, signal } from '@angular/core';
 import { Robot, type RobotCommand } from '../../services/robot';
 
 type Dir = 'up' | 'down' | 'left' | 'right';
@@ -19,6 +19,12 @@ export class RobotDashboard {
 
   constructor() {
     this.robot.connectWebSocket();
+
+    effect(() => {
+      if (this.robot.isEmergencyStop() && this.activeDir() === 'up') {
+        this.activeDir.set(null);
+      }
+    });
   }
 
   private motorValue(): number {

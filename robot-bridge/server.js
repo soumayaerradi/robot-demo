@@ -21,15 +21,15 @@ let lastDistance = 0;
 const wss = new WebSocket.Server({ port: WS_PORT });
 
 wss.on('connection', (client) => {
-  console.log('Browser connesso via WebSocket');
+  console.log('Browser connected via WebSocket');
   browserClient = client;
 
   client.on('message', (message) => {
     const payload = message.toString().trim();
-    console.log('Comando da browser:', payload);
+    console.log('Command from browser:', payload);
 
     if (arduinoSocket) {
-      // IMPORTANTE: newline finale
+      // Trailing newline required by firmware
       arduinoSocket.write(payload + '\n');
     }
   });
@@ -38,11 +38,11 @@ wss.on('connection', (client) => {
     if (browserClient === client) {
       browserClient = null;
     }
-    console.log('Browser disconnesso');
+    console.log('Browser disconnected');
   });
 
   client.on('error', (err) => {
-    console.error('Errore WebSocket browser:', err.message);
+    console.error('WebSocket browser error:', err.message);
   });
 });
 
@@ -50,7 +50,7 @@ wss.on('connection', (client) => {
 // TCP SERVER (Arduino <-> Node)
 // ================================
 const tcpServer = net.createServer((socket) => {
-  console.log('Arduino connesso via TCP');
+  console.log('Arduino connected via TCP');
   arduinoSocket = socket;
 
   let buffer = '';
@@ -65,7 +65,7 @@ const tcpServer = net.createServer((socket) => {
 
       if (!line) continue;
 
-      console.log('Ricevuto da Arduino:', line);
+      console.log('Received from Arduino:', line);
 
       try {
         const telemetry = JSON.parse(line);
@@ -78,7 +78,7 @@ const tcpServer = net.createServer((socket) => {
           browserClient.send(JSON.stringify(telemetry));
         }
       } catch (err) {
-        console.log('Payload non JSON da Arduino:', line);
+        console.log('Non-JSON payload from Arduino:', line);
 
         if (browserClient && browserClient.readyState === WebSocket.OPEN) {
           browserClient.send(line);
@@ -91,16 +91,16 @@ const tcpServer = net.createServer((socket) => {
     if (arduinoSocket === socket) {
       arduinoSocket = null;
     }
-    console.log('Arduino disconnesso');
+    console.log('Arduino disconnected');
   });
 
   socket.on('error', (err) => {
-    console.error('Errore TCP Arduino:', err.message);
+    console.error('Arduino TCP error:', err.message);
   });
 });
 
 tcpServer.listen(TCP_PORT, () => {
-  console.log(`TCP bridge pronto su :${TCP_PORT}`);
+  console.log(`TCP bridge listening on :${TCP_PORT}`);
 });
 
 // ================================
@@ -119,19 +119,19 @@ app.post('/api/robot/command', (req, res) => {
   const command = req.body;
 
   if (!arduinoSocket) {
-    res.status(503).json({ ok: false, error: 'Arduino non connesso' });
+    res.status(503).json({ ok: false, error: 'Arduino not connected' });
     return;
   }
 
   const payload = JSON.stringify(command);
-  console.log('Comando da HTTP:', payload);
+  console.log('Command from HTTP:', payload);
 
-  // IMPORTANTE: newline finale
+  // Trailing newline required by firmware
   arduinoSocket.write(payload + '\n');
 
   res.json({ ok: true });
 });
 
 app.listen(HTTP_PORT, () => {
-  console.log(`HTTP API pronta su :${HTTP_PORT}`);
+  console.log(`HTTP API listening on :${HTTP_PORT}`);
 });

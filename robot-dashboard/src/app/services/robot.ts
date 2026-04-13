@@ -12,18 +12,32 @@ export interface RobotCommand {
   speedR: number;
 }
 
+/** Distance below this (cm) triggers emergency stop when reading > 0. */
+export const EMERGENCY_STOP_DISTANCE_CM = 40;
+
+/** Straight forward: both wheels commanded forward (positive). */
+export function isForwardCommand(c: RobotCommand): boolean {
+  return c.speedL > 0 && c.speedR > 0;
+}
+
 @Injectable({
   providedIn: 'root',
 })
 export class Robot {
   private socket$?: WebSocketSubject<unknown>;
   private telemetryStarted = false;
+  /** Tracks edge so we send a hardware stop only when entering the danger zone while driving forward. */
+  private wasEmergencyStop = false;
+  /** Last command sent to the bridge (for emergency auto-stop). */
+  private lastCommand: RobotCommand = { speedL: 0, speedR: 0 };
 
   readonly currentDistance = signal<number>(0);
   readonly wsConnected = signal(false);
 
   readonly isEmergencyStop = computed(
-    () => this.currentDistance() > 0 && this.currentDistance() < 15,
+    () =>
+      this.currentDistance() > 0 &&
+      this.currentDistance() < EMERGENCY_STOP_DISTANCE_CM,
   );
 
   private ensureSocket(): WebSocketSubject<unknown> {
@@ -68,16 +82,29 @@ export class Robot {
       )
       .subscribe((msg) => {
         if (msg.type === 'distance') {
-          this.currentDistance.set(Number(msg.value));
+          const dist = Number(msg.value);
+          this.currentDistance.set(dist);
+          const emergency = dist > 0 && dist < EMERGENCY_STOP_DISTANCE_CM;
+          if (
+            emergency &&
+            !this.wasEmergencyStop &&
+            isForwardCommand(this.lastCommand)
+          ) {
+            const stop = { speedL: 0, speedR: 0 };
+            this.lastCommand = stop;
+            this.ensureSocket().next(stop);
+          }
+          this.wasEmergencyStop = emergency;
         }
       });
   }
 
   sendCommand(command: RobotCommand): void {
-    if (this.isEmergencyStop() && (command.speedL > 0 || command.speedR > 0)) {
+    if (this.isEmergencyStop() && isForwardCommand(command)) {
       return;
     }
 
+    this.lastCommand = command;
     this.ensureSocket().next(command);
   }
 }
