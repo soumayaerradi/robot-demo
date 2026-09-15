@@ -1,30 +1,42 @@
-import { CommonModule } from '@angular/common';
-import { Component, effect, HostListener, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, HostListener, effect, inject, signal } from '@angular/core';
+import { AgentPanel } from '../agent-panel/agent-panel';
+import { AgentService } from '../../services/agent';
 import { Robot, type RobotCommand } from '../../services/robot';
 
 type Dir = 'up' | 'down' | 'left' | 'right';
+type DashboardMode = 'agent' | 'manual';
 
 @Component({
   selector: 'app-robot-dashboard',
-  imports: [CommonModule],
+  imports: [AgentPanel],
   templateUrl: './robot-dashboard.html',
   styleUrl: './robot-dashboard.scss',
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class RobotDashboard {
   protected readonly robot = inject(Robot);
+  protected readonly agentService = inject(AgentService);
 
-  /** 10–100 (% of max motor PWM 255) */
+  protected readonly mode = signal<DashboardMode>('agent');
   protected readonly speedPct = signal(75);
   protected readonly activeDir = signal<Dir | null>(null);
 
   constructor() {
     this.robot.connectWebSocket();
+    this.agentService.connect();
 
     effect(() => {
       if (this.robot.isEmergencyStop() && this.activeDir() === 'up') {
         this.activeDir.set(null);
       }
     });
+  }
+
+  protected setMode(next: DashboardMode): void {
+    this.mode.set(next);
+    if (next === 'manual') {
+      void this.agentService.abort();
+    }
   }
 
   private motorValue(): number {
@@ -47,6 +59,7 @@ export class RobotDashboard {
   }
 
   protected onPointerDown(dir: Dir, ev: PointerEvent): void {
+    if (this.mode() !== 'manual' || this.agentService.running()) return;
     ev.preventDefault();
     const el = ev.currentTarget;
     if (el instanceof HTMLElement && 'setPointerCapture' in el) {
@@ -65,12 +78,10 @@ export class RobotDashboard {
   protected onSpeedInput(ev: Event): void {
     const raw = (ev.target as HTMLInputElement).value;
     const n = Number(raw);
-    if (!Number.isFinite(n)) {
-      return;
-    }
+    if (!Number.isFinite(n)) return;
     this.speedPct.set(Math.min(100, Math.max(10, Math.round(n))));
     const d = this.activeDir();
-    if (d) {
+    if (d && this.mode() === 'manual') {
       this.robot.sendCommand(this.commandFor(d));
     }
   }
@@ -78,21 +89,27 @@ export class RobotDashboard {
   protected onStopPress(ev: Event): void {
     ev.preventDefault();
     this.releaseMove();
+    void this.agentService.abort();
   }
 
   private releaseMove(): void {
-    if (this.activeDir() === null) {
-      return;
-    }
+    if (this.activeDir() === null) return;
     this.activeDir.set(null);
     this.robot.sendCommand({ speedL: 0, speedR: 0 });
   }
 
   @HostListener('window:keydown', ['$event'])
   protected onKeyDown(ev: KeyboardEvent): void {
-    if (ev.repeat || ev.metaKey || ev.ctrlKey || ev.altKey) {
+    if (ev.key === ' ' || ev.key === 'Escape') {
+      ev.preventDefault();
+      this.releaseMove();
+      void this.agentService.abort();
       return;
     }
+
+    if (this.mode() !== 'manual' || this.agentService.running()) return;
+
+    if (ev.repeat || ev.metaKey || ev.ctrlKey || ev.altKey) return;
     const keyMap: Partial<Record<string, Dir>> = {
       ArrowUp: 'up',
       ArrowDown: 'down',
@@ -106,11 +123,6 @@ export class RobotDashboard {
         this.activeDir.set(dir);
         this.robot.sendCommand(this.commandFor(dir));
       }
-      return;
-    }
-    if (ev.key === ' ' || ev.key === 'Escape') {
-      ev.preventDefault();
-      this.releaseMove();
     }
   }
 

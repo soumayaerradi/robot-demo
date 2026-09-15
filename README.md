@@ -1,28 +1,31 @@
-# Robot Demo (RxJS + WebSocket)
+# Robot Demo — Embodied AI Agent
 
-Real-time IoT demo using Angular + RxJS + WebSocket to control a micro-robot.
+Real-time IoT demo: Angular dashboard + Node.js agent bridge + Arduino UNO R4 WiFi (Toborino).
 
-## Project Structure
+## Architecture
 
-- `robot-dashboard`: Angular UI for real-time control and telemetry
-- `robot-bridge`: Node.js bridge (`WebSocket <-> TCP`) between browser and robot
-- `robot-firmware`: Arduino UNO R4 WiFi firmware
+```
+Browser (Angular)  ←WebSocket→  robot-bridge (Agent + GPT Planner)  ←TCP→  Toborino
+```
 
-## 1) Start bridge server
+The LLM runs on the server, not on the robot. Toborino exposes motors + proximity sensor only.
+
+## 1) Configure bridge
 
 ```bash
 cd robot-bridge
+cp .env.example .env
+# Add OPENAI_API_KEY to .env (optional — fallback plans work without it)
 npm install
 npm start
 ```
 
-Ports in use:
-
-- Browser WebSocket: `8080`
+Ports:
+- WebSocket: `8080`
 - Arduino TCP: `1337`
 - HTTP API: `3000`
 
-## 2) Start Angular dashboard
+## 2) Start dashboard
 
 ```bash
 cd robot-dashboard
@@ -30,45 +33,50 @@ npm install
 npm start
 ```
 
-Open `http://localhost:4200`.
+Open `http://localhost:4200` — use **Agent** mode for the talk demo, **Manual** for fallback D-pad control.
 
 ## 3) Upload firmware
 
-Open `robot-firmware/robot-firmware.ino` in the Arduino IDE, set:
+Open `robot-firmware/robot-firmware.ino`, set WiFi credentials and `server_host`, then upload to **Arduino UNO R4 WiFi**.
 
-- `ssid`
-- `password`
-- `server_host` (your machine IP on the same network as the board)
+## Agent API
 
-Then upload to **Arduino UNO R4 WiFi**.
+| Endpoint | Description |
+|----------|-------------|
+| `GET /api/agent/state` | Full agent snapshot |
+| `POST /api/agent/goal` | `{ "goal": "Explore this area..." }` |
+| `POST /api/agent/stop` | Abort agent loop |
+| `POST /api/agent/demo/explore` | Preset: 60s exploration |
+| `POST /api/agent/demo/return` | Preset: return home |
+| `POST /api/agent/demo/stop` | Preset: emergency stop |
 
-## Expected Payloads
+## Three-tier safety
 
-- Distance telemetry from Arduino:
+| Layer | Default | Role |
+|-------|---------|------|
+| AI preference | 30 cm | Planning — prefer not to get closer |
+| Safety Supervisor | 20 cm | Software — FORWARD DENIED |
+| Firmware emergency | 15 cm | Hardware — HARD STOP |
 
-```json
-{ "type": "distance", "value": 42 }
-```
+## Talk demo script (4 chapters, one session)
 
-- Motor command sent from UI:
+1. **Explore** — natural language goal; watch scan → belief update → move
+2. **Dynamic obstacle** — hand/box in front; supervisor or firmware stop → replan
+3. **Conservative vs aggressive** — same safety, different strategy from goal wording
+4. **Return home** — approximate; error is the point ("it only remembers what it believes it did")
 
-```json
-{ "speedL": 200, "speedR": 200 }
-```
+Presets: `explore`, `conservative`, `aggressive`, `return`, `stop`
 
-## Talks & Slides
+## Calibration
 
-- **09/04/26 - jsday 2026**  
-  *RxJS in the real world: State Management for a self-driving micro-car*  
-  Bologna, Italy  
-  Slides: [Download](https://drive.google.com/file/d/17O-XjKAlkdN8YwUQzfBljluaXuNYBGcD/view?usp=sharing)
+Tune in `robot-bridge/.env`:
 
-- **31/03/26 - Codemotion Roma 2026**  
-  *From browser to motors: real-time IoT with Angular*  
-  Rome, Italy  
-  Slides: [Download](https://drive.google.com/file/d/1fBsXioHCBRY6b8gZhNWRkiHqGCTfbz10/view?usp=sharing)
+- `PLANNING_CLEARANCE_CM`, `SAFETY_SUPERVISOR_CM`, `FIRMWARE_EMERGENCY_CM`
+- `CM_PER_MS` — dead-reckoning visualization only, never used for safety
+- `DEMO_SCAN_PAUSE_MS` — pause after first scan so audience can read dashboard
 
-- **30/03/26 - Webday 2026**  
-  *Quando il codice prende vita: Controllare un micro-robot con JavaScript*  
-  Milan, Italy  
-  Slides: [Download](https://drive.google.com/file/d/1SfRdcGfLZKYYbCILZd4KJGUHNeMqXEVA/view?usp=sharing)
+## Project structure
+
+- `robot-dashboard` — Angular UI (agent panels + manual fallback)
+- `robot-bridge` — WebSocket/TCP bridge + embodied AI agent loop
+- `robot-firmware` — Arduino firmware with structured commands

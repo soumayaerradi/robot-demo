@@ -1,137 +1,116 @@
-const WebSocket = require('ws');
-const net = require('net');
 const express = require('express');
 const cors = require('cors');
-
-const WS_PORT = 8080;
-const TCP_PORT = 1337;
-const HTTP_PORT = 3000;
+const config = require('./lib/config');
+const { WsHub } = require('./lib/ws-hub');
+const { RobotConnection } = require('./lib/robot-connection');
+const { AgentLoop } = require('./agent/agent-loop');
 
 const app = express();
 app.use(cors());
 app.use(express.json());
 
-let browserClient = null;
-let arduinoSocket = null;
-let lastDistance = 0;
+const wsHub = new WsHub(config.wsPort);
+const robot = new RobotConnection(config.tcpPort);
 
-// ================================
-// WEBSOCKET SERVER (Browser <-> Node)
-// ================================
-const wss = new WebSocket.Server({ port: WS_PORT });
+const broadcast = (payload) => wsHub.broadcast(payload);
 
-wss.on('connection', (client) => {
+const agent = new AgentLoop(robot, broadcast);
+
+robot.on('message', (msg) => {
+  broadcast(msg);
+});
+
+robot.on('connected', () => broadcast({ type: 'robot', event: 'connected' }));
+robot.on('disconnected', () => broadcast({ type: 'robot', event: 'disconnected' }));
+
+// Manual mode: browser sends motor commands directly
+wsHub.wss.on('connection', (client) => {
   console.log('Browser connected via WebSocket');
-  browserClient = client;
+
+  client.send(JSON.stringify({ type: 'agent', ...agent.getState() }));
 
   client.on('message', (message) => {
     const payload = message.toString().trim();
     console.log('Command from browser:', payload);
 
-    if (arduinoSocket) {
-      // Trailing newline required by firmware
-      arduinoSocket.write(payload + '\n');
+    if (agent.running) {
+      client.send(JSON.stringify({ type: 'error', message: 'Agent is running — stop agent first for manual control' }));
+      return;
     }
-  });
 
-  client.on('close', () => {
-    if (browserClient === client) {
-      browserClient = null;
+    try {
+      const cmd = JSON.parse(payload);
+      robot.writeRaw(cmd);
+    } catch {
+      robot.writeRaw(payload);
     }
-    console.log('Browser disconnected');
-  });
-
-  client.on('error', (err) => {
-    console.error('WebSocket browser error:', err.message);
   });
 });
 
-// ================================
-// TCP SERVER (Arduino <-> Node)
-// ================================
-const tcpServer = net.createServer((socket) => {
-  console.log('Arduino connected via TCP');
-  arduinoSocket = socket;
-
-  let buffer = '';
-
-  socket.on('data', (data) => {
-    buffer += data.toString();
-
-    let newlineIndex;
-    while ((newlineIndex = buffer.indexOf('\n')) >= 0) {
-      const line = buffer.slice(0, newlineIndex).trim();
-      buffer = buffer.slice(newlineIndex + 1);
-
-      if (!line) continue;
-
-      console.log('Received from Arduino:', line);
-
-      try {
-        const telemetry = JSON.parse(line);
-
-        if (telemetry.type === 'distance' && Number.isFinite(telemetry.value)) {
-          lastDistance = telemetry.value;
-        }
-
-        if (browserClient && browserClient.readyState === WebSocket.OPEN) {
-          browserClient.send(JSON.stringify(telemetry));
-        }
-      } catch (err) {
-        console.log('Non-JSON payload from Arduino:', line);
-
-        if (browserClient && browserClient.readyState === WebSocket.OPEN) {
-          browserClient.send(line);
-        }
-      }
-    }
-  });
-
-  socket.on('close', () => {
-    if (arduinoSocket === socket) {
-      arduinoSocket = null;
-    }
-    console.log('Arduino disconnected');
-  });
-
-  socket.on('error', (err) => {
-    console.error('Arduino TCP error:', err.message);
-  });
-});
-
-tcpServer.listen(TCP_PORT, () => {
-  console.log(`TCP bridge listening on :${TCP_PORT}`);
-});
-
-// ================================
-// HTTP API
-// ================================
+// Robot status
 app.get('/api/robot/status', (_req, res) => {
   res.json({
-    distance: lastDistance,
-    status: 'ok',
-    arduinoConnected: !!arduinoSocket,
-    browserConnected: !!browserClient,
+    ...robot.state,
+    browserConnected: wsHub.clientCount > 0,
   });
 });
 
 app.post('/api/robot/command', (req, res) => {
-  const command = req.body;
+  if (!robot.alive) {
+    res.status(503).json({ ok: false, error: 'Arduino not connected' });
+    return;
+  }
+  if (agent.running) {
+    res.status(409).json({ ok: false, error: 'Agent is running' });
+    return;
+  }
+  robot.writeRaw(req.body);
+  res.json({ ok: true });
+});
 
-  if (!arduinoSocket) {
+// Agent API
+app.get('/api/agent/state', (_req, res) => {
+  res.json(agent.getState());
+});
+
+app.post('/api/agent/goal', async (req, res) => {
+  const goal = req.body?.goal || req.body?.text;
+  if (!goal) {
+    res.status(400).json({ ok: false, error: 'Missing goal' });
+    return;
+  }
+  if (!robot.alive) {
     res.status(503).json({ ok: false, error: 'Arduino not connected' });
     return;
   }
 
-  const payload = JSON.stringify(command);
-  console.log('Command from HTTP:', payload);
-
-  // Trailing newline required by firmware
-  arduinoSocket.write(payload + '\n');
-
-  res.json({ ok: true });
+  res.json({ ok: true, accepted: true });
+  agent.startGoal(goal).catch((err) => {
+    console.error('Agent error:', err);
+    broadcast({ type: 'agent', ...agent.getState(), error: err.message });
+  });
 });
 
-app.listen(HTTP_PORT, () => {
-  console.log(`HTTP API listening on :${HTTP_PORT}`);
+app.post('/api/agent/stop', async (_req, res) => {
+  const state = await agent.stop();
+  res.json({ ok: true, state });
+});
+
+app.post('/api/agent/demo/:preset', async (req, res) => {
+  if (!robot.alive) {
+    res.status(503).json({ ok: false, error: 'Arduino not connected' });
+    return;
+  }
+  res.json({ ok: true, preset: req.params.preset });
+  agent.runPreset(req.params.preset).catch((err) => {
+    console.error('Preset error:', err);
+  });
+});
+
+app.listen(config.httpPort, () => {
+  console.log(`HTTP API listening on :${config.httpPort}`);
+  console.log(`WebSocket listening on :${config.wsPort}`);
+  if (!config.openaiApiKey) {
+    console.warn('OPENAI_API_KEY not set — agent will use fallback plans only');
+  }
 });

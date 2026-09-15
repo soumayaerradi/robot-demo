@@ -4,7 +4,10 @@ import { webSocket, WebSocketSubject } from 'rxjs/webSocket';
 
 interface Telemetry {
   type: string;
-  value: number;
+  value?: number;
+  moving?: boolean;
+  emergencyStop?: boolean;
+  event?: string;
 }
 
 export interface RobotCommand {
@@ -81,8 +84,8 @@ export class Robot {
         retry({ delay: 1000 }),
       )
       .subscribe((msg) => {
-        if (msg.type === 'distance') {
-          const dist = Number(msg.value);
+        if (msg.type === 'distance' && Number.isFinite(msg.value)) {
+          const dist = msg.value!;
           this.currentDistance.set(dist);
           const emergency = dist > 0 && dist < EMERGENCY_STOP_DISTANCE_CM;
           if (

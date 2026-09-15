@@ -1,0 +1,17 @@
+{
+  "explore_area": {
+    "plan": [
+      { "skill": "scanSurroundings", "params": {} },
+      { "skill": "exploreArea", "params": { "durationMs": 60000 } }
+    ],
+    "reasoning": "Fallback: scan environment then explore for 60 seconds"
+  },
+  "return_home": {
+    "plan": [{ "skill": "returnHome", "params": {} }],
+    "reasoning": "Fallback: reverse action log to return toward start"
+  },
+  "stop": {
+    "plan": [{ "skill": "stop", "params": {} }],
+    "reasoning": "Fallback: stop all motors"
+  }
+}

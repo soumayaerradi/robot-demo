@@ -1,0 +1,219 @@
+<section class="agent" aria-label="AI Agent">
+  <header class="agent__head">
+    <p class="eyebrow">Embodied AI</p>
+    <h2>Agent reasoning layer</h2>
+    <p class="phase" [class.phase--alert]="agent.phase() === 'replanning' || agent.phase() === 'safety_denied'">
+      {{ phaseLabel() }}
+    </p>
+  </header>
+
+  <!-- Planner status -->
+  <div class="panel panel--planner">
+    <div class="panel__head">
+      <h3>AI Planner</h3>
+      <span class="planner-badge" [class.planner-badge--gpt]="plannerConnected()">
+        {{ agent.plannerLabel() }}
+        @if (plannerConnected()) { ● CONNECTED } @else { ● FALLBACK }
+      </span>
+    </div>
+    @if (agent.plannerCall(); as call) {
+      <p class="planner-io">
+        <strong>Input:</strong> goal + belief state + memory + skills
+      </p>
+      @if (call.output) {
+        <p class="planner-io">
+          <strong>Output:</strong>
+          {{ call.output['nextSkill'] ?? agent.nextSkill() ?? '—' }}
+          @if (call.output['reason']) {
+            <span class="muted"> — {{ call.output['reason'] }}</span>
+          }
+        </p>
+      }
+      <button type="button" class="btn btn--tiny" (click)="togglePlannerDetail()">
+        {{ showPlannerDetail() ? 'Hide detail' : 'Show detail' }}
+      </button>
+      @if (showPlannerDetail()) {
+        <pre class="planner-json">{{ call | json }}</pre>
+      }
+    }
+  </div>
+
+  <!-- Goal -->
+  <div class="panel panel--goal">
+    <h3>Goal</h3>
+    @if (agent.goal()) {
+      <p class="goal-text">{{ agent.goal() }}</p>
+      @if (agent.interpretedGoal()?.strategy) {
+        <p class="strategy-tag">Strategy mode: {{ agent.interpretedGoal()?.strategy }}</p>
+      }
+    } @else {
+      <textarea
+        rows="3"
+        [value]="goalInput()"
+        (input)="onGoalInput($event)"
+        placeholder="Describe what Toborino should accomplish…"
+        aria-label="Agent goal"
+      ></textarea>
+      <div class="btn-row">
+        <button type="button" class="btn btn--primary" (click)="onSubmitGoal()">Send goal</button>
+      </div>
+    }
+    <div class="preset-row">
+      <button type="button" class="btn btn--ghost" (click)="onPreset('explore')">Explore</button>
+      <button type="button" class="btn btn--ghost" (click)="onPreset('conservative')">Conservative</button>
+      <button type="button" class="btn btn--ghost" (click)="onPreset('aggressive')">Aggressive</button>
+      <button type="button" class="btn btn--ghost" (click)="onPreset('return')">Return home</button>
+      <button type="button" class="btn btn--danger" (click)="onAbort()">Emergency stop</button>
+    </div>
+  </div>
+
+  @if (agent.clarificationNeeded()) {
+    <div class="alert">Low confidence — please clarify the goal.</div>
+  }
+  @if (agent.planInvalidated()) {
+    <div class="alert alert--warn">Plan invalidated — replanning strategy…</div>
+  }
+  @if (agent.lastSafetyDenied(); as denied) {
+    <div class="alert" [class.alert--firmware]="denied.layer === 'firmware'" [class.alert--danger]="denied.layer !== 'firmware'">
+      @if (denied.layer === 'firmware') {
+        FIRMWARE EMERGENCY STOP
+      } @else {
+        SAFETY SUPERVISOR — FORWARD DENIED
+      }
+      : {{ denied.reason }}
+    </div>
+  }
+
+  <div class="grid-2">
+    <!-- AI Strategy -->
+    <div class="panel">
+      <h3>AI Strategy</h3>
+      @if (agent.strategy()) {
+        <p class="strategy-text">{{ agent.strategy() }}</p>
+      } @else if (agent.planReasoning()) {
+        <p class="strategy-text">{{ agent.planReasoning() }}</p>
+      }
+      <p class="next-skill">
+        Next skill:
+        <strong>{{ agent.currentSkill() ?? agent.nextSkill() ?? '—' }}</strong>
+      </p>
+      <ul class="plan-list">
+        @for (step of agent.plan(); track $index) {
+          <li class="plan-item">{{ step.skill }}</li>
+        }
+      </ul>
+    </div>
+
+    <!-- Executing + Observations -->
+    <div class="panel">
+      <h3>Executing</h3>
+      <p class="exec-skill">{{ agent.currentSkill() ?? '—' }}</p>
+
+      <h4 class="subhead">Observations</h4>
+      <div class="distance-strip">
+        @for (d of agent.distanceHistory(); track $index) {
+          <span [class]="distClass(d)">{{ d }}</span>
+        }
+      </div>
+      <p class="muted">Front distance stream (cm)</p>
+
+      @if (agent.lastExecution(); as exec) {
+        <div class="exec-result">
+          <p><strong>Expected:</strong> {{ expectedOutcome() }}</p>
+          <p><strong>Observed:</strong> {{ exec.reason }}</p>
+          <p [class.exec-result--fail]="exec.result === 'FAILED'">
+            <strong>Result:</strong> {{ exec.result }}
+          </p>
+        </div>
+      }
+    </div>
+  </div>
+
+  <!-- Safety tiers -->
+  <div class="panel panel--safety">
+    <h3>Safety</h3>
+    <div class="safety-ladder">
+      <div class="safety-tier">
+        <span class="safety-tier__cm">{{ agent.safetyTiers().planningClearanceCm }} cm</span>
+        <span class="safety-tier__label">AI preference — prefer not closer</span>
+      </div>
+      <div class="safety-tier safety-tier--supervisor">
+        <span class="safety-tier__cm">{{ agent.safetyTiers().safetySupervisorCm }} cm</span>
+        <span class="safety-tier__label">Safety Supervisor — FORWARD DENIED</span>
+      </div>
+      <div class="safety-tier safety-tier--firmware">
+        <span class="safety-tier__cm">{{ agent.safetyTiers().firmwareEmergencyCm }} cm</span>
+        <span class="safety-tier__label">Firmware emergency — HARD STOP</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <!-- Belief State -->
+    <div class="panel">
+      <h3>Belief State</h3>
+      @if (agent.beliefState(); as bs) {
+        <div class="belief-split">
+          <div>
+            <h4 class="subhead">Observed</h4>
+            <p>Front distance: <strong>{{ bs.observed.frontDistanceCm }}</strong> cm</p>
+          </div>
+          <div>
+            <h4 class="subhead">Inferred</h4>
+            <dl class="zones">
+              <div><dt>Front</dt><dd [class]="zoneClass(bs.inferred.zones.front)">{{ bs.inferred.zones.front }}</dd></div>
+              <div><dt>Left</dt><dd [class]="zoneClass(bs.inferred.zones.left)">{{ bs.inferred.zones.left }}</dd></div>
+              <div><dt>Right</dt><dd [class]="zoneClass(bs.inferred.zones.right)">{{ bs.inferred.zones.right }}</dd></div>
+            </dl>
+          </div>
+        </div>
+        <p class="pose">
+          Estimated pose: x={{ bs.estimatedPose.x | number:'1.1-1' }},
+          y={{ bs.estimatedPose.y | number:'1.1-1' }},
+          θ≈{{ bs.estimatedPose.heading | number:'1.0-0' }}°
+          <span class="muted">(confidence {{ bs.estimatedPose.confidence | number:'1.2-2' }})</span>
+        </p>
+        <p class="muted belief-note">Movement creates uncertainty. Sensing reduces uncertainty.</p>
+      }
+    </div>
+
+    <!-- Active scan -->
+    <div class="panel">
+      <h3>Active scan</h3>
+      <div class="radar" aria-hidden="true">
+        @for (r of agent.beliefState()?.scan ?? []; track r.angle) {
+          <div class="radar__beam" [style.--h]="scanBarHeight(r.distance) + '%'">
+            <span class="radar__val">{{ r.distance >= 0 ? r.distance : '?' }}</span>
+            <span class="radar__ang">{{ r.angle }}°</span>
+          </div>
+        }
+      </div>
+    </div>
+  </div>
+
+  <!-- Memory -->
+  <div class="panel">
+    <h3>Memory</h3>
+    <p class="muted">What Toborino believes it did — not ground truth.</p>
+    <ul class="memory-list">
+      @for (ev of agent.memoryEvents(); track ev.timestamp + ev.event) {
+        <li>{{ ev.event }} <span class="muted">{{ ev.timestamp | date:'HH:mm:ss' }}</span></li>
+      }
+      @if (agent.memoryEvents().length === 0) {
+        <li class="muted">No events yet</li>
+      }
+    </ul>
+  </div>
+
+  <div class="status-row">
+    <span class="badge" [class.badge--ok]="agent.connected()">
+      {{ agent.connected() ? 'WS connected' : 'WS disconnected' }}
+    </span>
+    <span class="badge" [class.badge--ok]="agent.robotConnected()">
+      {{ agent.robotConnected() ? 'Robot connected' : 'Robot offline' }}
+    </span>
+    <span class="badge" [class.badge--run]="agent.running()">
+      {{ agent.running() ? 'Agent running' : 'Agent idle' }}
+    </span>
+  </div>
+</section>

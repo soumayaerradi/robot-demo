@@ -1,124 +1,149 @@
 <main class="dashboard">
   <header class="page-head">
-    <p class="eyebrow">Live demo</p>
-    <h1>Robot dashboard</h1>
+    <p class="eyebrow">From Language to Action</p>
+    <h1>Toborino Agent</h1>
     <p class="lede">
-      Real-time control with <strong>RxJS</strong> and <strong>WebSocket</strong>: streamed telemetry, motor
-      commands as JSON. Set speed and hold a direction (or use the arrow keys).
+      A tiny robot as a testbed for embodied AI — goal interpretation, active sensing, planning, safety, and replanning.
     </p>
+    <div class="mode-toggle" role="tablist" aria-label="Dashboard mode">
+      <button
+        type="button"
+        role="tab"
+        [attr.aria-selected]="mode() === 'agent'"
+        [class.mode-toggle__btn--active]="mode() === 'agent'"
+        class="mode-toggle__btn"
+        (click)="setMode('agent')"
+      >
+        Agent
+      </button>
+      <button
+        type="button"
+        role="tab"
+        [attr.aria-selected]="mode() === 'manual'"
+        [class.mode-toggle__btn--active]="mode() === 'manual'"
+        class="mode-toggle__btn"
+        (click)="setMode('manual')"
+      >
+        Manual
+      </button>
+    </div>
   </header>
 
-  <section class="status">
-    <div class="status__grid">
-      <div class="metric">
-        <span class="metric__label">Distance</span>
-        <p class="metric__value">
-          <span class="metric__number">{{ robot.currentDistance() }}</span>
-          <span class="metric__unit">cm</span>
-        </p>
-      </div>
-
-      <div class="status__badges">
-        <div
-          class="badge badge--conn"
-          [class.badge--ok]="robot.wsConnected()"
-          [class.badge--muted]="!robot.wsConnected()"
-        >
-          <span class="badge__dot" aria-hidden="true"></span>
-          <span class="badge__text">
-            {{ robot.wsConnected() ? 'WS connected' : 'WS disconnected' }}
-          </span>
+  @if (mode() === 'agent') {
+    <app-agent-panel />
+  } @else {
+    <section class="status">
+      <div class="status__grid">
+        <div class="metric">
+          <span class="metric__label">Distance</span>
+          <p class="metric__value">
+            <span class="metric__number">{{ robot.currentDistance() }}</span>
+            <span class="metric__unit">cm</span>
+          </p>
         </div>
-        <div
-          class="badge"
-          [class.badge--ok]="!robot.isEmergencyStop()"
-          [class.badge--alert]="robot.isEmergencyStop()"
-        >
-          <span class="badge__dot" aria-hidden="true"></span>
-          <span class="badge__text">
-            {{ robot.isEmergencyStop() ? 'Emergency stop' : 'Running' }}
-          </span>
+
+        <div class="status__badges">
+          <div
+            class="badge badge--conn"
+            [class.badge--ok]="robot.wsConnected()"
+            [class.badge--muted]="!robot.wsConnected()"
+          >
+            <span class="badge__dot" aria-hidden="true"></span>
+            <span class="badge__text">
+              {{ robot.wsConnected() ? 'WS connected' : 'WS disconnected' }}
+            </span>
+          </div>
+          <div
+            class="badge"
+            [class.badge--ok]="!robot.isEmergencyStop()"
+            [class.badge--alert]="robot.isEmergencyStop()"
+          >
+            <span class="badge__dot" aria-hidden="true"></span>
+            <span class="badge__text">
+              {{ robot.isEmergencyStop() ? 'Emergency stop' : 'Running' }}
+            </span>
+          </div>
         </div>
       </div>
-    </div>
-  </section>
+    </section>
 
-  <section class="controls controls--speed" aria-label="Speed">
-    <div class="speed-row">
-      <div class="speed-row__text">
-        <p class="controls__title">Motor speed</p>
-        <p class="speed-row__value">
-          <span class="speed-row__number">{{ speedPct() }}</span>
-          <span class="speed-row__unit">%</span>
-        </p>
+    <section class="controls controls--speed" aria-label="Speed">
+      <div class="speed-row">
+        <div class="speed-row__text">
+          <p class="controls__title">Motor speed</p>
+          <p class="speed-row__value">
+            <span class="speed-row__number">{{ speedPct() }}</span>
+            <span class="speed-row__unit">%</span>
+          </p>
+        </div>
+        <label class="speed-slider">
+          <span class="visually-hidden">Power level 10–100 percent</span>
+          <input
+            type="range"
+            min="10"
+            max="100"
+            step="1"
+            [value]="speedPct()"
+            (input)="onSpeedInput($event)"
+          />
+        </label>
       </div>
-      <label class="speed-slider">
-        <span class="visually-hidden">Power level 10–100 percent</span>
-        <input
-          type="range"
-          min="10"
-          max="100"
-          step="1"
-          [value]="speedPct()"
-          (input)="onSpeedInput($event)"
-        />
-      </label>
-    </div>
-  </section>
+    </section>
 
-  <section class="controls" aria-label="Movement controls">
-    <p class="controls__title">Movement</p>
-    <p class="controls__hint">
-      Hold a direction; release to stop. Keyboard: arrow keys, Space or Esc to stop.
-    </p>
-    <div class="dpad">
-      <button
-        type="button"
-        class="dpad__btn dpad__btn--up"
-        [class.dpad__btn--active]="activeDir() === 'up'"
-        (pointerdown)="onPointerDown('up', $event)"
-        aria-label="Forward"
-      >
-        ↑
-      </button>
-      <div class="dpad__row">
+    <section class="controls" aria-label="Movement controls">
+      <p class="controls__title">Movement</p>
+      <p class="controls__hint">
+        Hold a direction; release to stop. Keyboard: arrow keys, Space or Esc to stop.
+      </p>
+      <div class="dpad">
         <button
           type="button"
-          class="dpad__btn"
-          [class.dpad__btn--active]="activeDir() === 'left'"
-          (pointerdown)="onPointerDown('left', $event)"
-          aria-label="Left"
+          class="dpad__btn dpad__btn--up"
+          [class.dpad__btn--active]="activeDir() === 'up'"
+          (pointerdown)="onPointerDown('up', $event)"
+          aria-label="Forward"
         >
-          ←
+          ↑
         </button>
+        <div class="dpad__row">
+          <button
+            type="button"
+            class="dpad__btn"
+            [class.dpad__btn--active]="activeDir() === 'left'"
+            (pointerdown)="onPointerDown('left', $event)"
+            aria-label="Left"
+          >
+            ←
+          </button>
+          <button
+            type="button"
+            class="dpad__btn dpad__btn--stop"
+            (pointerdown)="onStopPress($event)"
+            (click)="onStopPress($event)"
+            aria-label="Stop"
+          >
+            ⏹
+          </button>
+          <button
+            type="button"
+            class="dpad__btn"
+            [class.dpad__btn--active]="activeDir() === 'right'"
+            (pointerdown)="onPointerDown('right', $event)"
+            aria-label="Right"
+          >
+            →
+          </button>
+        </div>
         <button
           type="button"
-          class="dpad__btn dpad__btn--stop"
-          (pointerdown)="onStopPress($event)"
-          (click)="onStopPress($event)"
-          aria-label="Stop"
+          class="dpad__btn dpad__btn--down"
+          [class.dpad__btn--active]="activeDir() === 'down'"
+          (pointerdown)="onPointerDown('down', $event)"
+          aria-label="Reverse"
         >
-          ⏹
-        </button>
-        <button
-          type="button"
-          class="dpad__btn"
-          [class.dpad__btn--active]="activeDir() === 'right'"
-          (pointerdown)="onPointerDown('right', $event)"
-          aria-label="Right"
-        >
-          →
+          ↓
         </button>
       </div>
-      <button
-        type="button"
-        class="dpad__btn dpad__btn--down"
-        [class.dpad__btn--active]="activeDir() === 'down'"
-        (pointerdown)="onPointerDown('down', $event)"
-        aria-label="Reverse"
-      >
-        ↓
-      </button>
-    </div>
-  </section>
+    </section>
+  }
 </main>
